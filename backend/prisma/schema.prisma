@@ -1,0 +1,177 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int                 @id @default(autoincrement())
+  name         String
+  email        String              @unique
+  passwordHash String
+  role         String              @default("CUSTOMER") // ADMIN | STAFF | KITCHEN | CUSTOMER
+  active       Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+  orders       Order[]
+  movements    InventoryMovement[]
+}
+
+model Category {
+  id           Int        @id @default(autoincrement())
+  name         String     @unique
+  slug         String     @unique
+  description  String
+  displayOrder Int        @default(0)
+  imageUrl     String
+  menuItems    MenuItem[]
+}
+
+model MenuItem {
+  id              Int                  @id @default(autoincrement())
+  code            Int                  @unique // Preserves legacy numeric ID (e.g. 1001)
+  name            String
+  slug            String               @unique
+  description     String
+  price           Float
+  categoryId      Int
+  category        Category             @relation(fields: [categoryId], references: [id])
+  imageUrl        String
+  isAvailable     Boolean              @default(true)
+  isSpecial       Boolean              @default(false)
+  prepTimeMinutes Int                  @default(8)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  ingredients     MenuItemIngredient[]
+  orderItems      OrderItem[]
+
+  @@index([categoryId])
+}
+
+model Ingredient {
+  id            Int                  @id @default(autoincrement())
+  name          String               @unique
+  unit          String
+  currentStock  Float
+  minStockLevel Float
+  costPerUnit   Float                @default(0)
+  updatedAt     DateTime             @updatedAt
+  recipes       MenuItemIngredient[]
+  movements     InventoryMovement[]
+}
+
+model MenuItemIngredient {
+  id               Int        @id @default(autoincrement())
+  menuItemId       Int
+  ingredientId     Int
+  quantityRequired Float
+  menuItem         MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  ingredient       Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@unique([menuItemId, ingredientId])
+}
+
+model InventoryMovement {
+  id               Int        @id @default(autoincrement())
+  ingredientId     Int
+  ingredient       Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  delta            Float
+  previousStock    Float
+  newStock         Float
+  reason           String     // ORDER_DEDUCT | CANCEL_REVERSAL | REPLENISH | MANUAL_ADJUST
+  referenceOrderId Int?
+  referenceOrder   Order?     @relation(fields: [referenceOrderId], references: [id], onDelete: SetNull)
+  notes            String?
+  createdById      Int?
+  createdBy        User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt        DateTime   @default(now())
+
+  @@index([ingredientId, createdAt])
+  @@index([referenceOrderId])
+}
+
+model Coupon {
+  id             Int      @id @default(autoincrement())
+  code           String   @unique
+  description    String
+  discountType   String   // PERCENT | FIXED
+  value          Float
+  minOrderAmount Float    @default(0)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+}
+
+model Order {
+  id             Int                 @id @default(autoincrement())
+  tokenNumber    Int                 @unique
+  customerName   String
+  customerPhone  String?
+  userId         Int?
+  user           User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  orderType      String              // DINE_IN | TAKEAWAY
+  tableNumber    Int?
+  notes          String?
+  status         String              @default("PLACED") // PLACED | PREPARING | READY | COMPLETED | CANCELLED
+  subtotal       Float
+  discountAmount Float               @default(0)
+  couponCode     String?
+  taxRate        Float
+  taxAmount      Float
+  grandTotal     Float
+  stockReserved  Boolean             @default(true)
+  stockReversed  Boolean             @default(false)
+  paymentStatus  String              @default("PAID")
+  paymentMethod  String              @default("COUNTER_UPI")
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  completedAt    DateTime?
+  items          OrderItem[]
+  payment        Payment?
+  feedback       Feedback?
+  movements      InventoryMovement[]
+
+  @@index([status, createdAt])
+  @@index([tokenNumber])
+}
+
+model OrderItem {
+  id         Int      @id @default(autoincrement())
+  orderId    Int
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId Int
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  itemName   String
+  unitPrice  Float
+  quantity   Int
+  lineTotal  Float
+
+  @@index([orderId])
+}
+
+model Payment {
+  id            Int      @id @default(autoincrement())
+  orderId       Int      @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount        Float
+  method        String
+  status        String
+  referenceCode String
+  createdAt     DateTime @default(now())
+}
+
+model Feedback {
+  id           Int      @id @default(autoincrement())
+  orderId      Int      @unique
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerName String
+  rating       Int
+  comment      String?
+  createdAt    DateTime @default(now())
+}
+
+model AppSetting {
+  key   String @id
+  value String
+}
